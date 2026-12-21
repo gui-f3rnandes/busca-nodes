@@ -2,6 +2,7 @@ import React, {useMemo, useState, useRef, useEffect} from 'react';
 import {createRoot} from 'react-dom/client';
 import defaultData from './nodes_data.json';
 import './styles.css';
+import Rompimentos from './Rompimentos.jsx';
 
 const API_URL='/api/nodes';
 
@@ -67,6 +68,7 @@ function App(){
  const [historyLoading,setHistoryLoading]=useState(false);
  const [publishing,setPublishing]=useState(null); // janela "Salvar para todos": {description, password, error} ou null
  const [showPublishPass,setShowPublishPass]=useState(false);
+ const [romp,setRomp]=useState(false),[abertas,setAbertas]=useState(0);
  const [menuOpen,setMenuOpen]=useState(false); // menu dropdown da navbar (só aparece em telas pequenas)
  const [openPop,setOpenPop]=useState(()=>loadHomePrefs().pop||null); // POP aberto no quadro da página inicial
  const [openOlt,setOpenOlt]=useState(()=>loadHomePrefs().olt||null); // OLT aberta dentro do POP
@@ -346,6 +348,7 @@ function App(){
    <button type="button" className="navbar-toggle" onClick={()=>setMenuOpen(o=>!o)} aria-expanded={menuOpen} aria-controls="navbar-menu" aria-label={menuOpen?'Fechar menu':'Abrir menu'}>{menuOpen?'✕':'☰'}{dirty&&!menuOpen&&<span className="pending-dot"/>}</button>
    <div id="navbar-menu" className={`navbar-actions ${menuOpen?'open':''}`} onClick={()=>setMenuOpen(false)}>
      <input type="file" accept="application/json,.json" ref={fileInputRef} onChange={handleImportFile} style={{display:'none'}}/>
+     <button className={`chip io ${romp?'active':''}`} onClick={()=>{setRomp(v=>!v);window.Notification?.requestPermission()}}>{romp?'← Voltar à busca':`Rompimentos (${abertas})`}</button>
      <button className="chip io add" onClick={openAddForm} title="Adicionar um novo node à base">+ Novo node</button>
      <button className="chip io" onClick={handleImportClick} title="Carregar uma base .json neste navegador (ainda não fica visível para outras pessoas)">↑ Importar JSON</button>
      <button className="chip io" onClick={handleExport} title="Baixar a base atual em um arquivo .json">↓ Exportar JSON</button>
@@ -356,6 +359,8 @@ function App(){
    </div>
  </nav>
  <div className="wrap">
+  <Rompimentos data={data} ativo={romp} onAbertas={setAbertas}/>
+  <div hidden={romp}>
   <header className="top"><div className="eyebrow-row"><span className="dot"/> NR Conexões — infraestrutura EPON / GPON</div><h1>Busca de nodes</h1><div className="sub">Digite um node, VLAN, OLT ou bairro para encontrar a linha correspondente, com todos os dados daquele ponto.</div></header>
   <div className="sticky-search">
    <div className="searchbar"><input value={q} onChange={e=>{setQ(e.target.value);setOpen(null)}} placeholder="ex.: 1031, VLAN 620, G8PSX-01-LME, Panorama…" autoComplete="off" spellCheck="false"/>{q&&<button className="clear" onClick={()=>setQ('')} aria-label="Limpar">×</button>}</div>
@@ -382,6 +387,7 @@ function App(){
   </article>)}</div>
   {!filtered.length&&<div className="empty-state"><div className="big">⌕</div><p>Nenhum node encontrado com esses filtros.</p></div>}{filtered.length>500&&<div className="too-many">Exibindo os primeiros 500 resultados. Refine sua busca para encontrar um ponto específico.</div>}
   </>}
+  </div>
   <footer><span>Base compartilhada, publicada via <code>/api/nodes</code> (Vercel Blob).</span><span>Projeto Vite + React</span></footer>
  </div>
  {editing&&<div className="modal-backdrop" onClick={closeEditForm}>

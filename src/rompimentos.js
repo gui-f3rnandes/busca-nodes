@@ -1,0 +1,126 @@
+// Gerado a partir do script do Grafana: monta e agrupa as mensagens de rompimento
+const X = '[CONFERIR]';
+let base = [], detalhe = {};
+  const nums = s => String(s ?? '').match(/\d+/g) || [];
+  const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const chaveDet = (vlan, de) => (String(vlan ?? '').match(/\d+/g) || []).join() + '|' + de;
+  function extrair(o, ctx, out) {
+    if (Array.isArray(o)) o.forEach(x => extrair(x, ctx, out));
+    else if (o && typeof o === 'object') {
+      const get = re => { const k = Object.keys(o).find(k => re.test(k)); return k ? String(o[k] ?? '') : ''; };
+      if (Object.keys(o).some(k => /vlan/i.test(k)))
+        out.push({ c: get(/cidade|city|^pop/i) + ' ' + ctx, n: get(/^n[oó]de/i).replace(/^\s*node\s*/i, ''), v: get(/vlan/i), b: get(/bairro/i) });
+      else {
+        const cid = Object.entries(o).filter(([k, x]) => /cidade|city|^pop/i.test(k) && typeof x === 'string').map(e => e[1]).join(' ');
+        for (const [k, x] of Object.entries(o)) extrair(x, `${ctx} ${cid} ${k}`, out);
+      }
+    }
+    return out;
+  }
+
+  const fraseSplit = (valor, varios) =>
+    `✅ ${varios ? 'Os nodes' : 'O node'} ${valor === 'nao' ? `*não* ${varios ? 'possuem' : 'possui'}` : valor === 'sim' ? (varios ? '*possuem*' : '*possui*') : X} SPLITAGEM.`;
+
+  function mensagem(c) {
+    const partes = c.partes;
+    const cidade = c.cidade && c.cidade !== '-' ? c.cidade : X;
+    const vlans = [...new Set(partes.flatMap(o => nums(o.VLAN)))], avisos = [];
+    let achados = base.filter(r => nums(r.v).some(v => vlans.includes(v)));
+    const daCidade = achados.filter(r => norm(r.c).includes(norm(cidade)));
+    if (daCidade.length) achados = daCidade;
+    else if (achados.length) avisos.push('Cidade não confirmada na base.');
+    const itens = achados.map(r => ({ n: r.n || X, v: r.v, b: r.b || X }));
+    const faltam = vlans.filter(v => !itens.some(x => nums(x.v).includes(v)));
+    faltam.forEach(v => {
+      const o = partes.find(o => nums(o.VLAN).includes(v));
+      itens.push({ n: o.Node, v, b: `${o.Bairro} ${X}` });
+    });
+    if (faltam.length) avisos.push('VLAN fora da base: ' + faltam.join(', ') + '.');
+    const qtds = partes.map(o => String(o['O que aconteceu']).match(/(\d+) clientes? descon/)?.[1]);
+    const soma = qtds.reduce((a, q) => a + (+q || 0), 0);
+    const total = qtds.every(Boolean) ? soma : undefined;
+    const p = c.p = c.prio.value || (soma >= 64 ? 'a' : soma >= 17 ? 'm' : 'b');
+
+    // Uma entrada por node
+    const nodes = new Map();
+    const entrada = (n, chave) => nodes.get(chave) || nodes.set(chave, { n, v: new Set(), b: new Set(), ctos: new Set() }).get(chave);
+    for (const x of itens)
+      for (const n of nums(x.n).length ? nums(x.n) : [X]) {
+        const e = entrada(n, n === X ? X + x.v : String(+n));
+        e.v.add(x.v); e.b.add(x.b);
+      }
+    const semCto = [];
+    for (const o of partes) {
+      const det = detalhe[chaveDet(o.VLAN, o.de_ms)], v = nums(o.VLAN);
+      if (!det && /\+\s*\d+\s*CTOs/i.test(o.CTOs)) semCto.push(o.VLAN);
+      for (const texto of [o.CTOs, ...(det || [])]) {
+        if (/outra cidade/i.test(texto)) { avisos.push(`Ficou fora, confira no IXC: ${texto}.`); continue; }
+        for (const m of String(texto).matchAll(/NODE\s*(\d+)\s*-\s*CTO\s*(\d+)/gi)) {
+          const e = entrada(m[1], String(+m[1]));
+          if (!e.v.size) { e.v.add(v.length === 1 ? v[0] : X); e.b.add(`${o.Bairro} ${X}`); }
+          e.ctos.add(m[2].padStart(2, '0'));
+        }
+      }
+    }
+    if (p !== 'a' && semCto.length) avisos.push(`Clique na queda das VLANs ${semCto.join(', ')} para completar as CTOs.`);
+    const todos = [...nodes.values()], comCto = todos.filter(e => e.ctos.size);
+    const cobertas = new Set(comCto.flatMap(e => [...e.v]));
+    const escolhidos = p === 'a' ? todos : [...comCto, ...todos.filter(e => !e.ctos.size && ![...e.v].some(v => cobertas.has(v)))];
+    const texto = escolhidos
+      .sort((x, y) => (+x.n || 0) - (+y.n || 0))
+      .map(e => {
+        const vlan = [...e.v].join(', '), bairro = [...e.b].join(' / ');
+        if (p === 'a') return `* *NODE ${e.n} - VLAN ${vlan} (${bairro})*`;
+        const t = `NODE ${e.n} - CTO ${[...e.ctos].sort().join(', ') || X} / VLAN ${vlan} (${bairro}) - ${cidade}`;
+        return p === 'm' ? `* *${t}*` : `* ${t}`;
+      });
+
+    const d = String(partes[0]['Data e hora']).match(/(\S+) (\d+):(\d+)/);
+    const h = new Date().getHours();
+    c.gbic.hidden = p !== 'm'; // GBIC só entra na média
+    const gbic = c.gbic.value.replace(/dbm/i, '').trim() || X;
+    c.aviso.textContent = [...new Set(avisos)].join(' ');
+    return [
+      { b: '🟢 *Baixa Prioridade*', m: '🟡 *Média Prioridade*', a: '🔴 *Alta Prioridade*' }[p],
+      '',
+      `${h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}! Foi identificado um possível rompimento${p === 'a' ? ' em ' + cidade : ''}:`,
+      '',
+      ...texto,
+      '',
+      '',
+      'Para notificarmos sobre essa ocorrência, foram realizadas as seguintes verificações:',
+      '',
+      `✅ Porta PON do equipamento óptico = *PORTA ${c.porta.value || X}*.`,
+      `✅ Número de assinantes OFF com LOS = *${total || X} clientes*.`,
+      `✅ Data e hora ${p === 'b' ? 'da desconexão' : 'do rompimento'}: *${d ? `${d[1]} às ${d[2]}h${d[3]}` : X}*.`,
+      fraseSplit(c.split.value, p === 'a'),
+      ...(p === 'm' ? [`✅ Sinal de saída do GBIC: *${gbic} dBm*`] : []),
+      '✅ Segue no print em anexo o endereço dos assinantes.',
+      '',
+      'A partir desse ponto solicitamos que assuma a ocorrência juntamente com a equipe para verificação, onde estaremos dando apoio técnico caso necessitem.',
+      'O suporte irá acompanhar informando os assinantes que entrarem em contato.'
+    ].join('\n');
+  }
+
+  const minutos = o => {
+    const m = String(o['Data e hora']).match(/(\d+)\/(\d+) (\d+):(\d+)/);
+    return m ? Date.UTC(2000, m[2] - 1, m[1], m[3], m[4]) / 60000 : 0;
+  };
+
+export const chave = o => [o['Data e hora'], o.VLAN, o.OLT].join('|');
+export const aberta = o => o.Status !== 'RESOLVIDO' && o['Ainda desconectados'] !== '0';
+export function gerar(c, dados, ctos) {
+  base = extrair(dados, '', []); detalhe = ctos || {};
+  const texto = mensagem(c);
+  return { texto, p: c.p, aviso: c.aviso.textContent };
+}
+// Mesma cidade e até 5 min de diferença = mesma ocorrência
+export function agrupar(linhas, juntar) {
+  const grupos = [];
+  linhas.map(o => ({ o, t: minutos(o), ativa: aberta(o) })).sort((a, b) => a.t - b.t).forEach(l => {
+    let g = juntar && l.o.Cidade !== '-' && grupos.find(g => g.ativa === l.ativa && g.cidade === l.o.Cidade && l.t - g.t <= 5);
+    if (!g) grupos.push(g = { ativa: l.ativa, cidade: l.o.Cidade, t: l.t, partes: [] });
+    g.partes.push(l.o);
+  });
+  return grupos;
+}

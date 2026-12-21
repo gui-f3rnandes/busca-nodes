@@ -331,3 +331,9 @@ footer{@apply mt-10 flex flex-wrap justify-between gap-2 border-t border-line-so
 }
 @media(max-width:420px){.pop-grid{grid-template-columns:minmax(0,1fr)}}
 .filters .city-select{@apply min-w-0 max-w-full text-ellipsis}
+
+/* Aba Rompimentos */
+.romp-card{@apply my-3 rounded-xl border border-line p-4}
+.romp-row{@apply my-2 flex flex-wrap items-center gap-2}
+.romp-card select,.romp-card input,.romp-card textarea{@apply rounded-lg border border-line bg-canvas p-2 text-sm;color:inherit}
+.romp-card textarea{@apply w-full}

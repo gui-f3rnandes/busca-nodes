@@ -59,12 +59,14 @@ let base = [], detalhe = {};
           const k = String(+m[1]);
           let e = nodes.get(k);
           if (!e) {
-            // Node fora das VLANs do alerta: vale o cadastro da base
-            const naBase = base.filter(r => norm(r.c).includes(norm(cidade)) && nums(r.n).some(n => +n === +m[1]));
-            fora.set(m[1], naBase.length ? 'na base é ' + naBase.map(r => `VLAN ${r.v}, ${r.b}`).join(' ou ') : 'não está na base');
-            if (!c.incluirFora) continue;
-            e = entrada(m[1], k);
-            e.v.add(naBase[0]?.v || X); e.b.add(naBase[0]?.b || X);
+            // Node fora das VLANs do alerta: entra com o cadastro da base.
+            // Se houver mais de um, o alerta desempata pelo bairro.
+            const doAlerta = norm(partes.map(p => p.Bairro).join(' / '));
+            const reg = base.filter(r => norm(r.c).includes(norm(cidade)) && nums(r.n).some(n => +n === +m[1]))
+              .sort((x, y) => doAlerta.includes(norm(y.b)) - doAlerta.includes(norm(x.b)))[0];
+            fora.set(k, reg ? `NODE ${m[1]} (VLAN ${reg.v}, ${reg.b})` : `NODE ${m[1]} (não está na base)`);
+            e = entrada(reg ? nums(reg.n).find(n => +n === +m[1]) : m[1], k);
+            e.v.add(reg?.v || X); e.b.add(reg?.b || `${o.Bairro} ${X}`);
           }
           e.ctos.add(m[2].padStart(2, '0'));
         }
@@ -72,7 +74,7 @@ let base = [], detalhe = {};
     }
     if (p !== 'a' && semCto.length) avisos.push(`Clique na queda das VLANs ${semCto.join(', ')} para completar as CTOs.`);
     if (outras.size) avisos.push(`CTOs de outra cidade, fora da mensagem: ${[...outras].join('; ')}.`);
-    if (fora.size) avisos.push(`Nodes fora das VLANs do alerta, ${c.incluirFora ? 'incluídos' : 'fora da mensagem'} (confira a CTO no IXC): ${[...fora].map(([n, t]) => `NODE ${n} (${t})`).join('; ')}.`);
+    if (fora.size) avisos.push(`Incluídos pela base, com VLAN fora do alerta: ${[...fora.values()].join('; ')}.`);
     const todos = [...nodes.values()], comCto = todos.filter(e => e.ctos.size);
     const cobertas = new Set(comCto.flatMap(e => [...e.v]));
     const escolhidos = p === 'a' ? todos : [...comCto, ...todos.filter(e => !e.ctos.size && ![...e.v].some(v => cobertas.has(v)))];
@@ -122,7 +124,7 @@ export const aberta = o => o.Status !== 'RESOLVIDO' && o['Ainda desconectados'] 
 export function gerar(c, dados, ctos) {
   base = extrair(dados, '', []); detalhe = ctos || {};
   const texto = mensagem(c);
-  return { texto, p: c.p, aviso: c.aviso.textContent, temFora: /Nodes fora das VLANs/.test(c.aviso.textContent) };
+  return { texto, p: c.p, aviso: c.aviso.textContent };
 }
 // Mesma cidade e até 5 min de diferença = mesma ocorrência
 export function agrupar(linhas, juntar, dados) {

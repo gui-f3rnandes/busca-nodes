@@ -332,15 +332,35 @@ footer{@apply mt-10 flex flex-wrap justify-between gap-2 border-t border-line-so
 @media(max-width:420px){.pop-grid{grid-template-columns:minmax(0,1fr)}}
 .filters .city-select{@apply min-w-0 max-w-full text-ellipsis}
 
-/* Página Rompimentos: histórico | mensagens | avisos */
-.wrap.larga{max-width:1500px}
-.romp-pagina,.romp-linha{display:grid;gap:16px;align-items:start}
-.romp-linha{margin-bottom:16px}
-@media (min-width:1100px){.romp-pagina{grid-template-columns:250px minmax(0,1fr)}.romp-linha{grid-template-columns:minmax(0,1fr) 270px}}
-.romp-card{@apply min-w-0 rounded-xl border border-l-4 border-line bg-surface-2 p-4}
-.romp-nota{display:block;width:100%;text-align:left;margin:0 0 8px;font-size:12px}
+/* Página Rompimentos: histórico | quedas | avisos */
+.wrap.larga{max-width:1440px}
+.romp-topo{@apply mb-5 flex flex-wrap items-center gap-4 border-b border-line-soft pb-4 text-sm text-dim}
+.romp-topo h1{@apply m-0 mr-auto text-2xl text-fg}
+.romp-status{@apply rounded-full border border-line px-3 py-1 text-ok}
+.romp-status.velho{color:#f87171;border-color:#7f1d1d}
+.romp-pagina,.romp-linha{display:grid;gap:20px;align-items:start}
+.romp-linha{margin-bottom:20px}
+.romp-pagina h3{@apply m-0 mb-3 text-xs font-semibold uppercase tracking-wider text-faint}
+.romp-cab{margin-bottom:0;display:none}
+@media (min-width:1100px){
+  .romp-pagina{grid-template-columns:230px minmax(0,1fr)}
+  .romp-linha{grid-template-columns:minmax(0,1fr) 280px}
+  .romp-cab{display:grid}
+  .romp-hist{position:sticky;top:5rem;max-height:calc(100vh - 6rem);overflow-y:auto}
+}
+.romp-vazio{@apply m-0 mb-3 rounded-xl border border-dashed border-line p-4 text-sm text-faint}
+.romp-card{@apply flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-surface p-5;border-top:3px solid var(--cor)}
+.romp-card header{@apply flex items-center justify-between text-sm text-dim}
+.romp-selo{@apply rounded-full px-3 py-1 text-xs font-bold uppercase;color:var(--cor);background:color-mix(in srgb,var(--cor) 15%,transparent)}
+.romp-card h2{@apply m-0 text-2xl}
+.romp-chips{@apply flex flex-wrap gap-1.5}
+.romp-chips i{@apply rounded-md bg-surface-3 px-2 py-1 font-mono text-xs not-italic}
+.romp-nums{@apply flex gap-6 text-sm text-dim}
+.romp-nums b{@apply mr-1 text-2xl text-fg}
+.romp-campos{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.romp-form select,.romp-form input,.romp-form textarea{@apply w-full rounded-lg border border-line bg-canvas p-2.5 text-sm text-fg;box-sizing:border-box}
+.romp-form textarea{field-sizing:content;min-height:16rem;line-height:1.55;resize:vertical}
+.romp-copiar{@apply w-full cursor-pointer rounded-lg border-0 bg-accent p-3 text-sm font-bold text-canvas hover:brightness-110}
+.romp-nota{display:block;width:100%;box-sizing:border-box;text-align:left;margin:0 0 10px;font-size:12px}
 .romp-nota ul{@apply m-0 mt-1 pl-4}
 button.romp-nota{cursor:pointer}
-.romp-row{@apply my-2 flex flex-wrap items-center gap-2 text-sm}
-.romp-form select,.romp-form input,.romp-form textarea{@apply rounded-lg border border-line bg-canvas p-2 text-sm text-fg}
-.romp-form textarea{@apply w-full}

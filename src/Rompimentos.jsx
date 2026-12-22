@@ -17,19 +17,24 @@ function Card({g,data,ctos,onRegistrar}){
   const fora=g.partes.reduce((s,o)=>s+(+o['Ainda desconectados']||0),0);
   const hora=g.partes[0]['Data e hora'];
   useEffect(()=>{ if(g.ativa) onRegistrar({chaves:g.partes.map(chave),cidade:g.cidade,vlans,hora,fora,texto,notas:r.aviso}); },[texto,r.aviso,fora,g.ativa]);
+  const total=g.partes.reduce((s,o)=>s+(+String(o['O que aconteceu']).match(/(\d+) clientes? descon/)?.[1]||0),0);
+  const falta=[!f.porta&&'porta',!f.split&&'splitagem',r.p==='m'&&!f.gbic.trim()&&'GBIC'].filter(Boolean);
   return <div className="romp-linha">
-    <article className="romp-card romp-form" style={{borderLeftColor:P[1]}}>
-      <b style={{color:P[1]}}>Prioridade {P[0]}{g.ativa?'':' • encerrada'} • {hora}</b>
-      <h2>{g.cidade} • VLAN {vlans}</h2>
-      <div>{fora} clientes fora{g.partes.length>1&&` • ${g.partes.length} quedas juntadas: ${[...g.motivos].join(', ')}`}</div>
-      <div className="romp-row">
+    <article className="romp-card romp-form" style={{'--cor':P[1]}}>
+      <header><span className="romp-selo">{P[0]} prioridade{g.ativa?'':' • encerrada'}</span><time>{hora}</time></header>
+      <h2>{g.cidade}</h2>
+      <div className="romp-chips">{vlans.split(', ').map(v=><i key={v}>VLAN {v}</i>)}</div>
+      <div className="romp-nums"><span><b>{total}</b> desconectaram</span><span><b>{fora}</b> ainda fora</span></div>
+      {g.partes.length>1&&<small>{g.partes.length} quedas juntadas: {[...g.motivos].join(', ')}</small>}
+      <div className="romp-campos">
         <select {...campo('prio')}><option value="">Prioridade automática</option><option value="b">Baixa</option><option value="m">Média</option><option value="a">Alta</option></select>
         <select {...campo('porta')}><option value="">Porta PON: selecione</option><option value="ACESA">Porta acesa</option><option value="APAGADA">Porta apagada</option></select>
         <select {...campo('split')}><option value="">Splitagem: selecione</option><option value="nao">Não possui splitagem</option><option value="sim">Possui splitagem</option></select>
         {r.p==='m'&&<input placeholder="GBIC dBm" {...campo('gbic')}/>}
       </div>
-      <textarea rows={16} value={texto} onChange={e=>setEdit(e.target.value)}/>
-      <div className="romp-row"><button className="chip io" onClick={copiar}>Copiar mensagem</button><span>{aviso}</span></div>
+      <textarea value={texto} onChange={e=>setEdit(e.target.value)}/>
+      <button type="button" className="romp-copiar" onClick={copiar}>{aviso==='Copiado!'?'✓ Copiado':'Copiar mensagem'}</button>
+      {!!falta.length&&<small>Falta escolher: {falta.join(', ')}</small>}
     </article>
     <aside><Notas texto={r.aviso}/></aside>
   </div>;
@@ -78,23 +83,24 @@ export default function Rompimentos({data,ativo,onAbertas}){
   const atuais=new Set((feed?.linhas||[]).filter(aberta).map(chave));
   const passadas=hist.filter(h=>!h.chaves.some(k=>atuais.has(k)));
   return <section hidden={!ativo}>
-    <h1>Rompimentos</h1>
-    <div className="romp-row">
-      <label><input type="checkbox" checked={juntar} onChange={e=>setJuntar(e.target.checked)}/> juntar quedas do mesmo horário</label>
+    <div className="romp-topo">
+      <h1>Rompimentos</h1>
+      {feed&&<span className={`romp-status ${velho?'velho':''}`}>{velho?'Sem atualizar desde':'Grafana lido às'} {new Date(feed.em).toLocaleTimeString('pt-BR')}</span>}
+      <label><input type="checkbox" checked={juntar} onChange={e=>setJuntar(e.target.checked)}/> juntar mesmo horário</label>
       <label><input type="checkbox" checked={todas} onChange={e=>setTodas(e.target.checked)}/> mostrar resolvidas</label>
     </div>
     <div className="romp-pagina">
-      <aside>
-        <b>Histórico</b>
-        {!passadas.length&&<p>Nada ainda.</p>}
+      <aside className="romp-hist">
+        <h3>Histórico</h3>
+        {!passadas.length&&<p className="romp-vazio">As quedas encerradas aparecem aqui.</p>}
         {passadas.map(h=><button type="button" key={h.chaves.join()} className="io-msg pending romp-nota" onClick={()=>setVer(h)}>
-          <b>{h.hora} • {h.cidade}</b><br/>VLAN {h.vlans}<br/>{h.fora} clientes
+          <b>{h.cidade}</b><br/>{h.hora} • VLAN {h.vlans}
         </button>)}
       </aside>
       <div>
-        {!feed&&<div className="io-msg pending">Sem dados do Grafana. Instale o script e abra o painel de quedas neste navegador.</div>}
-        {feed&&<div className={`io-msg ${velho?'error':'ok'}`}>Última leitura do Grafana às {new Date(feed.em).toLocaleTimeString('pt-BR')}{velho?'. Está desatualizada: confira a aba do Grafana.':''}</div>}
-        {feed&&!grupos.length&&<p>Nenhuma queda aberta.</p>}
+        <div className="romp-linha romp-cab"><h3>Quedas abertas ({grupos.length})</h3><h3>Avisos</h3></div>
+        {!feed&&<p className="romp-vazio">Sem dados do Grafana. Instale o script e abra o painel de quedas neste navegador.</p>}
+        {feed&&!grupos.length&&<p className="romp-vazio">Nenhuma queda aberta.</p>}
         {grupos.map(g=><Card key={g.partes.map(chave).join()} g={g} data={data} ctos={feed.ctos} onRegistrar={registrar}/>)}
       </div>
     </div>

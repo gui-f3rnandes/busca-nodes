@@ -42,27 +42,37 @@ let base = [], detalhe = {};
     const p = c.p = c.prio.value || (soma >= 64 ? 'a' : soma >= 17 ? 'm' : 'b');
 
     // Uma entrada por node
-    const nodes = new Map();
+    const nodes = new Map(), fora = new Map();
     const entrada = (n, chave) => nodes.get(chave) || nodes.set(chave, { n, v: new Set(), b: new Set(), ctos: new Set() }).get(chave);
     for (const x of itens)
       for (const n of nums(x.n).length ? nums(x.n) : [X]) {
         const e = entrada(n, n === X ? X + x.v : String(+n));
         e.v.add(x.v); e.b.add(x.b);
       }
-    const semCto = [];
+    const semCto = [], outras = new Set();
     for (const o of partes) {
       const det = detalhe[chaveDet(o.VLAN, o.de_ms)], v = nums(o.VLAN);
       if (!det && /\+\s*\d+\s*CTOs/i.test(o.CTOs)) semCto.push(o.VLAN);
       for (const texto of [o.CTOs, ...(det || [])]) {
-        if (/outra cidade/i.test(texto)) { avisos.push(`Ficou fora, confira no IXC: ${texto}.`); continue; }
+        if (/outra cidade/i.test(texto)) { outras.add(String(texto).replace(/\s*\(CTO de outra.*$/i, '')); continue; }
         for (const m of String(texto).matchAll(/NODE\s*(\d+)\s*-\s*CTO\s*(\d+)/gi)) {
-          const e = entrada(m[1], String(+m[1]));
-          if (!e.v.size) { e.v.add(v.length === 1 ? v[0] : X); e.b.add(`${o.Bairro} ${X}`); }
+          const k = String(+m[1]);
+          let e = nodes.get(k);
+          if (!e) {
+            // Node fora das VLANs do alerta: vale o cadastro da base
+            const naBase = base.filter(r => norm(r.c).includes(norm(cidade)) && nums(r.n).some(n => +n === +m[1]));
+            fora.set(m[1], naBase.length ? 'na base é ' + naBase.map(r => `VLAN ${r.v}, ${r.b}`).join(' ou ') : 'não está na base');
+            if (!c.incluirFora) continue;
+            e = entrada(m[1], k);
+            e.v.add(naBase[0]?.v || X); e.b.add(naBase[0]?.b || X);
+          }
           e.ctos.add(m[2].padStart(2, '0'));
         }
       }
     }
     if (p !== 'a' && semCto.length) avisos.push(`Clique na queda das VLANs ${semCto.join(', ')} para completar as CTOs.`);
+    if (outras.size) avisos.push(`CTOs de outra cidade, fora da mensagem: ${[...outras].join('; ')}.`);
+    if (fora.size) avisos.push(`Nodes fora das VLANs do alerta, ${c.incluirFora ? 'incluídos' : 'fora da mensagem'} (confira a CTO no IXC): ${[...fora].map(([n, t]) => `NODE ${n} (${t})`).join('; ')}.`);
     const todos = [...nodes.values()], comCto = todos.filter(e => e.ctos.size);
     const cobertas = new Set(comCto.flatMap(e => [...e.v]));
     const escolhidos = p === 'a' ? todos : [...comCto, ...todos.filter(e => !e.ctos.size && ![...e.v].some(v => cobertas.has(v)))];
@@ -112,14 +122,27 @@ export const aberta = o => o.Status !== 'RESOLVIDO' && o['Ainda desconectados'] 
 export function gerar(c, dados, ctos) {
   base = extrair(dados, '', []); detalhe = ctos || {};
   const texto = mensagem(c);
-  return { texto, p: c.p, aviso: c.aviso.textContent };
+  return { texto, p: c.p, aviso: c.aviso.textContent, temFora: /Nodes fora das VLANs/.test(c.aviso.textContent) };
 }
 // Mesma cidade e até 5 min de diferença = mesma ocorrência
-export function agrupar(linhas, juntar) {
+export function agrupar(linhas, juntar, dados) {
+  base = extrair(dados, '', []);
+  // Bairros de cada queda: os da base; se a VLAN não estiver lá, os do alerta
+  const bairros = o => {
+    const daBase = base.filter(r => norm(r.c).includes(norm(o.Cidade)) && nums(r.v).some(v => nums(o.VLAN).includes(v))).map(r => r.b);
+    return (daBase.length ? daBase : [o.Bairro]).flatMap(b => String(b).split('/')).map(b => b.trim()).filter(b => b && b !== '-' && norm(b) !== 'zona rural');
+  };
+  const relacao = (a, b) => {
+    const comum = bairros(a).find(x => bairros(b).some(y => norm(x) === norm(y)));
+    return comum ? `bairro em comum (${comum})` : a.OLT !== '-' && a.OLT === b.OLT ? `mesma OLT (${a.OLT})` : null;
+  };
   const grupos = [];
   linhas.map(o => ({ o, t: minutos(o), ativa: aberta(o) })).sort((a, b) => a.t - b.t).forEach(l => {
-    let g = juntar && l.o.Cidade !== '-' && grupos.find(g => g.ativa === l.ativa && g.cidade === l.o.Cidade && l.t - g.t <= 5);
-    if (!g) grupos.push(g = { ativa: l.ativa, cidade: l.o.Cidade, t: l.t, partes: [] });
+    let motivo;
+    let g = juntar && l.o.Cidade !== '-' && grupos.find(g => g.ativa === l.ativa && g.cidade === l.o.Cidade && l.t - g.t <= 3 &&
+      g.partes.some(o => (motivo = relacao(o, l.o))));
+    if (!g) grupos.push(g = { ativa: l.ativa, cidade: l.o.Cidade, t: l.t, partes: [], motivos: new Set() });
+    else g.motivos.add(motivo);
     g.partes.push(l.o);
   });
   return grupos;

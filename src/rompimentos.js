@@ -91,7 +91,7 @@ let base = [], detalhe = {};
     const h = new Date().getHours();
     c.gbic.hidden = p !== 'm'; // GBIC só entra na média
     const gbic = c.gbic.value.replace(/dbm/i, '').trim() || X;
-    c.aviso.textContent = [...new Set(avisos)].join(' ');
+    c.aviso.textContent = [...new Set(avisos)].join('\n');
     return [
       { b: '🟢 *Baixa Prioridade*', m: '🟡 *Média Prioridade*', a: '🔴 *Alta Prioridade*' }[p],
       '',

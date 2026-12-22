@@ -332,17 +332,15 @@ footer{@apply mt-10 flex flex-wrap justify-between gap-2 border-t border-line-so
 @media(max-width:420px){.pop-grid{grid-template-columns:minmax(0,1fr)}}
 .filters .city-select{@apply min-w-0 max-w-full text-ellipsis}
 
-/* Rompimentos: coluna de cartões à direita */
-.romp-rail{position:fixed;top:3.5rem;right:0;bottom:0;width:320px;max-width:100%;overflow-y:auto;z-index:40;@apply border-l border-line bg-surface p-3}
-@media (min-width:1100px){.wrap.com-rail{margin-right:max(330px, calc((100% - 920px) / 2))}}
-.romp-titulo{@apply m-0 mb-2 text-base}
-.romp-card{@apply my-2 flex w-full cursor-pointer flex-col gap-1 rounded-xl border border-l-4 border-line bg-surface-2 p-3 text-left text-sm text-fg hover:bg-surface-3}
-.romp-linha{@apply flex justify-between gap-2 text-xs}
-.romp-cidade{@apply text-base font-semibold}
-.romp-num{@apply text-xl}
-.romp-chips{@apply flex flex-wrap gap-1}
-.romp-chips i{@apply rounded-md bg-canvas px-1.5 py-0.5 font-mono text-xs not-italic}
-.romp-bairros{@apply line-clamp-2 text-xs text-dim}
+/* Página Rompimentos: histórico | mensagens | avisos */
+.wrap.larga{max-width:1500px}
+.romp-pagina,.romp-linha{display:grid;gap:16px;align-items:start}
+.romp-linha{margin-bottom:16px}
+@media (min-width:1100px){.romp-pagina{grid-template-columns:250px minmax(0,1fr)}.romp-linha{grid-template-columns:minmax(0,1fr) 270px}}
+.romp-card{@apply min-w-0 rounded-xl border border-l-4 border-line bg-surface-2 p-4}
+.romp-nota{display:block;width:100%;text-align:left;margin:0 0 8px;font-size:12px}
+.romp-nota ul{@apply m-0 mt-1 pl-4}
+button.romp-nota{cursor:pointer}
 .romp-row{@apply my-2 flex flex-wrap items-center gap-2 text-sm}
 .romp-form select,.romp-form input,.romp-form textarea{@apply rounded-lg border border-line bg-canvas p-2 text-sm text-fg}
 .romp-form textarea{@apply w-full}

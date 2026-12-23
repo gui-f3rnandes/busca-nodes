@@ -1,11 +1,12 @@
-import React,{useCallback,useEffect,useRef,useState} from 'react';
+import React,{memo,useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {gerar,agrupar,aberta,chave} from './rompimentos.js';
 
-function Card({g,data,ctos,onRegistrar}){
+const Card=memo(function Card({g,data,ctos,turno,onRegistrar}){
   const [f,setF]=useState({prio:'',porta:'',split:'',gbic:''});
   const [edit,setEdit]=useState(null),[aviso,setAviso]=useState('');
-  const r=gerar({partes:g.partes,cidade:g.cidade,prio:{value:f.prio},porta:{value:f.porta},split:{value:f.split},gbic:{value:f.gbic},aviso:{}},data,ctos);
+  // turno refaz a saudação (bom dia, boa tarde, boa noite)
+  const r=useMemo(()=>gerar({partes:g.partes,cidade:g.cidade,prio:{value:f.prio},porta:{value:f.porta},split:{value:f.split},gbic:{value:f.gbic},aviso:{}},data,ctos),[g,f,data,ctos,turno]);
   const texto=edit??r.texto;
   const campo=k=>({value:f[k],onChange:e=>{setF({...f,[k]:e.target.value});setEdit(null);setAviso('')}});
   const copiar=async()=>{
@@ -38,7 +39,7 @@ function Card({g,data,ctos,onRegistrar}){
     </article>
     <aside><Notas texto={r.aviso}/></aside>
   </div>;
-}
+});
 
 // Cada aviso vira um cartão amarelo, com um item por linha
 function Notas({texto}){
@@ -51,7 +52,8 @@ function Notas({texto}){
 const HIST='romp:historico';
 const lerHist=()=>{ try{ return JSON.parse(localStorage.getItem(HIST))||[]; }catch{ return []; } };
 
-export default function Rompimentos({data,ativo,onAbertas}){
+export default memo(Rompimentos);
+function Rompimentos({data,ativo,onAbertas}){
   const [feed,setFeed]=useState(null),[agora,setAgora]=useState(Date.now());
   const [juntar,setJuntar]=useState(true),[todas,setTodas]=useState(false);
   const vistas=useRef(null);
@@ -67,10 +69,14 @@ export default function Rompimentos({data,ativo,onAbertas}){
     const novas=feed.linhas.filter(aberta).filter(o=>!vistas.current?.has(chave(o)));
     if(vistas.current&&novas.length&&window.Notification?.permission==='granted') new Notification('Nova queda',{body:novas.map(o=>`${o.Cidade} VLAN ${o.VLAN}`).join(', ')});
     vistas.current=new Set([...(vistas.current||[]),...feed.linhas.map(chave)]);
-    onAbertas(agrupar(feed.linhas,juntar,data).filter(g=>g.ativa).length);
-  },[feed,juntar]);
-  const grupos=feed?agrupar(feed.linhas,juntar,data).filter(g=>todas||g.ativa).reverse():[];
+  },[sig]);
+  // Só recalcula quando as quedas mudam, não a cada leitura igual do Grafana
+  const sig=feed?JSON.stringify([feed.linhas,feed.ctos]):'';
+  const calc=useMemo(()=>({todos:feed?agrupar(feed.linhas,juntar,data):[],ctos:feed?.ctos}),[sig,juntar,data]);
+  const grupos=useMemo(()=>calc.todos.filter(g=>todas||g.ativa).reverse(),[calc,todas]);
+  const turno=[12,18,24].findIndex(h=>new Date(agora).getHours()<h);
   const velho=feed&&agora-feed.em>120000;
+  useEffect(()=>{ onAbertas(calc.todos.filter(g=>g.ativa).length); },[calc]);
   const [hist,setHist]=useState(lerHist),[ver,setVer]=useState(null);
   const registrar=useCallback(item=>setHist(h=>{
     const i=h.findIndex(x=>x.chaves.some(k=>item.chaves.includes(k)));
@@ -101,7 +107,7 @@ export default function Rompimentos({data,ativo,onAbertas}){
         <div className="romp-linha romp-cab"><h3>Quedas abertas ({grupos.length})</h3><h3>Avisos</h3></div>
         {!feed&&<p className="romp-vazio">Sem dados do Grafana. Instale o script e abra o painel de quedas neste navegador.</p>}
         {feed&&!grupos.length&&<p className="romp-vazio">Nenhuma queda aberta.</p>}
-        {grupos.map(g=><Card key={g.partes.map(chave).join()} g={g} data={data} ctos={feed.ctos} onRegistrar={registrar}/>)}
+        {grupos.map(g=><Card key={g.partes.map(chave).join()} g={g} data={data} ctos={calc.ctos} turno={turno} onRegistrar={registrar}/>)}
       </div>
     </div>
     {ver&&createPortal(<div className="modal-backdrop" onClick={e=>e.target===e.currentTarget&&setVer(null)}>

@@ -2,7 +2,18 @@
 const X = '[CONFERIR]';
 let base = [], detalhe = {};
   const nums = s => String(s ?? '').match(/\d+/g) || [];
-  const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const semAcento = new Map();
+  const norm = s => {
+    const k = String(s ?? '');
+    if (!semAcento.has(k)) semAcento.set(k, k.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
+    return semAcento.get(k);
+  };
+  // A base só é reprocessada quando ela muda
+  const prontas = new WeakMap();
+  const preparar = dados => {
+    if (!prontas.has(dados)) prontas.set(dados, extrair(dados, '', []));
+    return prontas.get(dados);
+  };
   const chaveDet = (vlan, de) => (String(vlan ?? '').match(/\d+/g) || []).join() + '|' + de;
   // O alerta diz a cidade; a base pode cadastrar pelo POP (ex.: POP-PALMEIRAS)
   const local = (reg, cidade, olt) => {
@@ -134,17 +145,21 @@ let base = [], detalhe = {};
 export const chave = o => [o['Data e hora'], o.VLAN, o.OLT].join('|');
 export const aberta = o => o.Status !== 'RESOLVIDO' && o['Ainda desconectados'] !== '0';
 export function gerar(c, dados, ctos) {
-  base = extrair(dados, '', []); detalhe = ctos || {};
+  base = preparar(dados); detalhe = ctos || {};
   const texto = mensagem(c);
   return { texto, p: c.p, aviso: c.aviso.textContent };
 }
 // Mesma cidade e até 5 min de diferença = mesma ocorrência
 export function agrupar(linhas, juntar, dados) {
-  base = extrair(dados, '', []);
+  base = preparar(dados);
   // Bairros de cada queda: os da base; se a VLAN não estiver lá, os do alerta
+  const calculados = new Map();
   const bairros = o => {
+    if (calculados.has(o)) return calculados.get(o);
     const daBase = base.filter(r => local(r, o.Cidade, o.OLT) && nums(r.v).some(v => nums(o.VLAN).includes(v))).map(r => r.b);
-    return (daBase.length ? daBase : [o.Bairro]).flatMap(b => String(b).split('/')).map(b => b.trim()).filter(b => b && b !== '-' && norm(b) !== 'zona rural');
+    const lista = (daBase.length ? daBase : [o.Bairro]).flatMap(b => String(b).split('/')).map(b => b.trim()).filter(b => b && b !== '-' && norm(b) !== 'zona rural');
+    calculados.set(o, [...new Set(lista)]);
+    return calculados.get(o);
   };
   // "Jardim Guanabara" e "GUANABARA" contam como o mesmo bairro
   const nucleo = b => norm(b).replace(/\b(jardim|jd|parque|pq|residencial|res)\b/g, '').trim();

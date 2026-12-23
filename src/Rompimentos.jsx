@@ -69,7 +69,7 @@ function Rompimentos({data,ativo,onAbertas}){
     const novas=feed.linhas.filter(aberta).filter(o=>!vistas.current?.has(chave(o)));
     if(vistas.current&&novas.length&&window.Notification?.permission==='granted') new Notification('Nova queda',{body:novas.map(o=>`${o.Cidade} VLAN ${o.VLAN}`).join(', ')});
     vistas.current=new Set([...(vistas.current||[]),...feed.linhas.map(chave)]);
-  },[sig]);
+  },[feed]);
   // Só recalcula quando as quedas mudam, não a cada leitura igual do Grafana
   const sig=feed?JSON.stringify([feed.linhas,feed.ctos]):'';
   const calc=useMemo(()=>({todos:feed?agrupar(feed.linhas,juntar,data):[],ctos:feed?.ctos}),[sig,juntar,data]);

@@ -4,12 +4,18 @@ let base = [], detalhe = {};
   const nums = s => String(s ?? '').match(/\d+/g) || [];
   const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const chaveDet = (vlan, de) => (String(vlan ?? '').match(/\d+/g) || []).join() + '|' + de;
+  // O alerta diz a cidade; a base pode cadastrar pelo POP (ex.: POP-PALMEIRAS)
+  const local = (reg, cidade, olt) => {
+    const pop = norm(reg.c).match(/pop-([a-z ]+)/)?.[1].trim();
+    return norm(reg.c).includes(norm(cidade)) || (!!pop && norm(olt).includes(pop));
+  };
+
   function extrair(o, ctx, out) {
     if (Array.isArray(o)) o.forEach(x => extrair(x, ctx, out));
     else if (o && typeof o === 'object') {
       const get = re => { const k = Object.keys(o).find(k => re.test(k)); return k ? String(o[k] ?? '') : ''; };
       if (Object.keys(o).some(k => /vlan/i.test(k)))
-        out.push({ c: get(/cidade|city|^pop/i) + ' ' + ctx, n: get(/^n[oó]de/i).replace(/^\s*node\s*/i, ''), v: get(/vlan/i), b: get(/bairro/i) });
+        out.push({ c: get(/cidade|city|^pop/i) + ' ' + ctx, n: get(/^n[oó]de/i).replace(/^\s*node\s*/i, ''), v: get(/vlan/i), b: get(/bairro/i), olt: get(/^olt$/i) });
       else {
         const cid = Object.entries(o).filter(([k, x]) => /cidade|city|^pop/i.test(k) && typeof x === 'string').map(e => e[1]).join(' ');
         for (const [k, x] of Object.entries(o)) extrair(x, `${ctx} ${cid} ${k}`, out);
@@ -26,9 +32,15 @@ let base = [], detalhe = {};
     const cidade = c.cidade && c.cidade !== '-' ? c.cidade : X;
     const vlans = [...new Set(partes.flatMap(o => nums(o.VLAN)))], avisos = [];
     let achados = base.filter(r => nums(r.v).some(v => vlans.includes(v)));
-    const daCidade = achados.filter(r => norm(r.c).includes(norm(cidade)));
+    const daCidade = achados.filter(r => local(r, cidade, partes.map(o => o.OLT).join()));
     if (daCidade.length) achados = daCidade;
     else if (achados.length) avisos.push('Cidade não confirmada na base.');
+    // Se a coluna Node do alerta aponta nodes de uma VLAN, os outros dela ficam de fora
+    for (const v of vlans) {
+      const doAlerta = partes.filter(o => nums(o.VLAN).includes(v)).flatMap(o => nums(o.Node)).map(Number);
+      const bate = r => nums(r.n).some(n => doAlerta.includes(+n));
+      if (achados.some(r => nums(r.v).includes(v) && bate(r))) achados = achados.filter(r => !nums(r.v).includes(v) || bate(r));
+    }
     const itens = achados.map(r => ({ n: r.n || X, v: r.v, b: r.b || X }));
     const faltam = vlans.filter(v => !itens.some(x => nums(x.v).includes(v)));
     faltam.forEach(v => {
@@ -62,7 +74,7 @@ let base = [], detalhe = {};
             // Node fora das VLANs do alerta: entra com o cadastro da base.
             // Se houver mais de um, o alerta desempata pelo bairro.
             const doAlerta = norm(partes.map(p => p.Bairro).join(' / '));
-            const reg = base.filter(r => norm(r.c).includes(norm(cidade)) && nums(r.n).some(n => +n === +m[1]))
+            const reg = base.filter(r => local(r, cidade, o.OLT) && nums(r.n).some(n => +n === +m[1]))
               .sort((x, y) => doAlerta.includes(norm(y.b)) - doAlerta.includes(norm(x.b)))[0];
             fora.set(k, reg ? `NODE ${m[1]} (VLAN ${reg.v}, ${reg.b})` : `NODE ${m[1]} (não está na base)`);
             e = entrada(reg ? nums(reg.n).find(n => +n === +m[1]) : m[1], k);
@@ -131,18 +143,23 @@ export function agrupar(linhas, juntar, dados) {
   base = extrair(dados, '', []);
   // Bairros de cada queda: os da base; se a VLAN não estiver lá, os do alerta
   const bairros = o => {
-    const daBase = base.filter(r => norm(r.c).includes(norm(o.Cidade)) && nums(r.v).some(v => nums(o.VLAN).includes(v))).map(r => r.b);
+    const daBase = base.filter(r => local(r, o.Cidade, o.OLT) && nums(r.v).some(v => nums(o.VLAN).includes(v))).map(r => r.b);
     return (daBase.length ? daBase : [o.Bairro]).flatMap(b => String(b).split('/')).map(b => b.trim()).filter(b => b && b !== '-' && norm(b) !== 'zona rural');
   };
-  const relacao = (a, b) => {
-    const comum = bairros(a).find(x => bairros(b).some(y => norm(x) === norm(y)));
-    return comum ? `bairro em comum (${comum})` : a.OLT !== '-' && a.OLT === b.OLT ? `mesma OLT (${a.OLT})` : null;
+  // "Jardim Guanabara" e "GUANABARA" contam como o mesmo bairro
+  const nucleo = b => norm(b).replace(/\b(jardim|jd|parque|pq|residencial|res)\b/g, '').trim();
+  const comum = (a, b) => bairros(a).find(x => bairros(b).some(y => nucleo(x) === nucleo(y)));
+  const pops = o => norm(o.OLT).split(/[^a-z0-9]+/).filter(t => /^[a-z]{3,}$/.test(t) && !['pop', 'olt', 'olts', 'huawei'].includes(t));
+  // Até 3 min: bairro OU mesmo POP. Até 15 min: precisa dos dois.
+  const relacao = (a, b, min) => {
+    const bairro = comum(a, b), pop = pops(a).find(t => pops(b).includes(t));
+    if (min <= 3 && (bairro || pop)) return bairro ? `bairro em comum (${bairro})` : `mesmo POP (${pop.toUpperCase()})`;
+    return min <= 15 && bairro && pop ? `mesmo POP (${pop.toUpperCase()}) e bairro ${bairro}, ${min} min depois` : null;
   };
   const grupos = [];
   linhas.map(o => ({ o, t: minutos(o), ativa: aberta(o) })).sort((a, b) => a.t - b.t).forEach(l => {
     let motivo;
-    let g = juntar && l.o.Cidade !== '-' && grupos.find(g => g.ativa === l.ativa && g.cidade === l.o.Cidade && l.t - g.t <= 3 &&
-      g.partes.some(o => (motivo = relacao(o, l.o))));
+    let g = juntar && l.o.Cidade !== '-' && grupos.find(g => g.ativa === l.ativa && g.cidade === l.o.Cidade && g.partes.some(o => (motivo = relacao(o, l.o, l.t - g.t))));
     if (!g) grupos.push(g = { ativa: l.ativa, cidade: l.o.Cidade, t: l.t, partes: [], motivos: new Set() });
     else g.motivos.add(motivo);
     g.partes.push(l.o);

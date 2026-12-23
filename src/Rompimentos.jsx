@@ -86,7 +86,7 @@ export default function Rompimentos({data,ativo,onAbertas}){
     <div className="romp-topo">
       <h1>Rompimentos</h1>
       {feed&&<span className={`romp-status ${velho?'velho':''}`}>{velho?'Sem atualizar desde':'Grafana lido às'} {new Date(feed.em).toLocaleTimeString('pt-BR')}</span>}
-      <label><input type="checkbox" checked={juntar} onChange={e=>setJuntar(e.target.checked)}/> juntar mesmo horário</label>
+      <label><input type="checkbox" checked={juntar} onChange={e=>setJuntar(e.target.checked)}/> juntar mesmo problema</label>
       <label><input type="checkbox" checked={todas} onChange={e=>setTodas(e.target.checked)}/> mostrar resolvidas</label>
     </div>
     <div className="romp-pagina">

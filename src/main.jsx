@@ -1,4 +1,4 @@
-import React, {useMemo, useState, useRef, useEffect} from 'react';
+import React, {useMemo, useState, useRef, useEffect, useDeferredValue} from 'react';
 import {createRoot} from 'react-dom/client';
 import defaultData from './nodes_data.json';
 import './styles.css';
@@ -9,7 +9,12 @@ const API_URL='/api/nodes';
 const fields=[['Cidade / POP','Cidade_POP'],['OLT','OLT'],['PON','PON'],['VLAN','VLAN'],['Quantidade de clientes','Qtd_Clientes'],['DSW / Uplink','DSW_Uplink'],['DIO','DIO'],['Observação','Observacao'],['Equipamento','Equipamento'],['IP de gerência','IP_Gerencia'],['Usuário de gerência','Usuario_Gerencia'],['Senha de gerência','Senha_Gerencia'],['Outras infos de gerência','Info_Gerencia']];
 const allFields=[['Node','Node'],['Bairro','Bairro'],['Tecnologia','Tecnologia'],...fields];
 function emptyDraft(){ const d={}; allFields.forEach(([,key])=>d[key]=''); return d; }
-const normalize=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const normCache=new Map();
+const normalize=s=>{
+  const k=String(s??''); let v=normCache.get(k);
+  if(v===undefined){ v=k.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); if(normCache.size>30000) normCache.clear(); normCache.set(k,v); }
+  return v;
+};
 const exactFields=['VLAN','PON','OLT','Cidade_POP','Bairro','Equipamento','IP_Gerencia'];
 const copyableFields=['DIO','IP_Gerencia','Usuario_Gerencia','Senha_Gerencia'];
 const freeTextKeys=['Observacao','Info_Gerencia'];
@@ -98,15 +103,21 @@ function App(){
  },[]);
 
  const cities=useMemo(()=>[...new Set(data.map(x=>x.Cidade_POP).filter(Boolean))].sort(),[data]);
+ // Texto de cada node já preparado, para não refazer a cada tecla
+ const indice=useMemo(()=>new Map(data.map(x=>[x,normalize(Object.values(x).join(' '))])),[data]);
+ // O campo responde na hora; a lista acompanha logo em seguida
+ const busca=useDeferredValue(q);
+ const [limite,setLimite]=useState(60);
+ useEffect(()=>setLimite(60),[busca,tech,city]);
  const filtered=useMemo(()=>{
-   const nq=normalize(q);
+   const nq=normalize(busca);
    const list=data.filter(x=>{
      const matchesTech=tech==='ALL'||x.Tecnologia===tech; const matchesCity=!city||x.Cidade_POP===city;
-     const hay=normalize(Object.values(x).join(' ')); return matchesTech&&matchesCity&&(!q||hay.includes(nq));
+     const hay=indice.get(x); return matchesTech&&matchesCity&&(!busca||hay.includes(nq));
    });
    if(!nq) return list;
-   return list.map((item,idx)=>({item,idx,score:matchScore(item,q)})).sort((a,b)=>a.score-b.score||a.idx-b.idx).map(x=>x.item);
- },[q,tech,city,data]);
+   return list.map((item,idx)=>({item,idx,score:matchScore(item,busca)})).sort((a,b)=>a.score-b.score||a.idx-b.idx).map(x=>x.item);
+ },[busca,tech,city,data,indice]);
 
  // Quadro da página inicial: POP -> OLT -> PONs (respeitando os filtros de tecnologia e cidade).
  const board=useMemo(()=>{
@@ -272,7 +283,7 @@ function App(){
  const copyIcon=(key,value,title)=>value?<button type="button" className={`copy-btn sm ${copiedKey===key?'done':''}`} onClick={e=>{e.stopPropagation();copyField(key,value)}} onKeyDown={e=>e.stopPropagation()} title={title}>{copiedKey===key?'✓':'⧉'}</button>:null;
 
  // Detalhes completos de um node (usado nos cards da busca e nas linhas do quadro).
- const renderDetail=(item,prefix)=><div className="card-detail"><div className="grid">{fields.map(([label,key])=>{const raw=item[key];const masked=key==='Senha_Gerencia'&&raw&&!showPass;const copyable=copyableFields.includes(key);return <div className={`field ${freeTextKeys.includes(key)?'obs':''}`} key={key}><div className="lbl">{label}</div><div className="val-row"><div className={`val ${!raw?'empty':''}`}>{!raw?'Não informado':masked?'••••••••':highlight(raw,q)}</div>{copyable&&raw&&<button type="button" className="copy-btn" onClick={()=>copyField(`${prefix}-${key}`,raw)} title="Copiar">{copiedKey===`${prefix}-${key}`?'✓':'⧉'}</button>}</div></div>})}</div></div>;
+ const renderDetail=(item,prefix)=><div className="card-detail"><div className="grid">{fields.map(([label,key])=>{const raw=item[key];const masked=key==='Senha_Gerencia'&&raw&&!showPass;const copyable=copyableFields.includes(key);return <div className={`field ${freeTextKeys.includes(key)?'obs':''}`} key={key}><div className="lbl">{label}</div><div className="val-row"><div className={`val ${!raw?'empty':''}`}>{!raw?'Não informado':masked?'••••••••':highlight(raw,busca)}</div>{copyable&&raw&&<button type="button" className="copy-btn" onClick={()=>copyField(`${prefix}-${key}`,raw)} title="Copiar">{copiedKey===`${prefix}-${key}`?'✓':'⧉'}</button>}</div></div>})}</div></div>;
 
 
  // ----- Página inicial: quadro de POPs -> OLTs -> PONs + últimas alterações -----
@@ -369,23 +380,23 @@ function App(){
   </div>
   {dirty&&<div className="io-msg pending">Você importou uma base neste navegador que ainda não foi publicada. Clique em "Salvar para todos" para que ela valha para todo mundo que acessa o site.</div>}
   {ioMsg&&<div className={`io-msg ${ioMsg.type}`}>{ioMsg.text}</div>}
-  {!q.trim()?homeView:<>
+  {!busca.trim()?homeView:<>
   <div className="meta-row"><span>{data.length.toLocaleString('pt-BR')} nodes carregados</span><span className="count">{filtered.length.toLocaleString('pt-BR')} resultado(s)</span></div>
-  <div className="results">{filtered.slice(0,500).map((item,i)=><article key={`${item.Node}-${i}`} className={`card ${(item.Tecnologia||'').toLowerCase()} ${open===i?'open':''}`}>
+  <div className="results">{filtered.slice(0,limite).map((item,i)=><article key={`${item.Node}-${i}`} className={`card ${(item.Tecnologia||'').toLowerCase()} ${open===i?'open':''}`}>
     <div className="card-head" role="button" tabIndex={0} onClick={()=>setOpen(open===i?null:i)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setOpen(open===i?null:i)}}}>
-      <div className="card-id"><div className="node"><span className="tech-dot"/>NODE {highlight(item.Node,q)}{copyIcon(`${i}-node`,item.Node,'Copiar node')}</div><div className="bairro-row"><div className="bairro">{highlight(item.Bairro,q)}</div>{copyIcon(`${i}-bairro`,item.Bairro,'Copiar bairro')}</div></div>
+      <div className="card-id"><div className="node"><span className="tech-dot"/>NODE {highlight(item.Node,busca)}{copyIcon(`${i}-node`,item.Node,'Copiar node')}</div><div className="bairro-row"><div className="bairro">{highlight(item.Bairro,busca)}</div>{copyIcon(`${i}-bairro`,item.Bairro,'Copiar bairro')}</div></div>
       <div className="card-right">
         <span className={`badge ${(item.Tecnologia||'').toLowerCase()}`}>{item.Tecnologia}</span>
-        <span className="vlan-group"><span className="vlan-tag">VLAN {highlight(item.VLAN,q)}</span>{copyIcon(`${i}-vlan`,item.VLAN,'Copiar VLAN')}</span>
+        <span className="vlan-group"><span className="vlan-tag">VLAN {highlight(item.VLAN,busca)}</span>{copyIcon(`${i}-vlan`,item.VLAN,'Copiar VLAN')}</span>
         <button className="edit-btn" onClick={e=>{e.stopPropagation();openEditForm(item)}} title="Editar este node">✎</button>
         <span className="caret">▶</span>
       </div>
     </div>
-    <div className="card-summary-row"><span>Cidade/POP: <b>{highlight(item.Cidade_POP,q)}</b></span><span className="has-copy">OLT: <b>{highlight(item.OLT,q)}</b>{copyIcon(`${i}-olt`,item.OLT,'Copiar OLT')}</span><span>PON: <b>{highlight(item.PON,q)}</b></span><span>Clientes: <b>{highlight(item.Qtd_Clientes,q)}</b></span><span className="has-copy sum-vlan">VLAN: <b>{highlight(item.VLAN,q)}</b>{copyIcon(`${i}-vlan`,item.VLAN,'Copiar VLAN')}</span></div>
+    <div className="card-summary-row"><span>Cidade/POP: <b>{highlight(item.Cidade_POP,busca)}</b></span><span className="has-copy">OLT: <b>{highlight(item.OLT,busca)}</b>{copyIcon(`${i}-olt`,item.OLT,'Copiar OLT')}</span><span>PON: <b>{highlight(item.PON,busca)}</b></span><span>Clientes: <b>{highlight(item.Qtd_Clientes,busca)}</b></span><span className="has-copy sum-vlan">VLAN: <b>{highlight(item.VLAN,busca)}</b>{copyIcon(`${i}-vlan`,item.VLAN,'Copiar VLAN')}</span></div>
     <div className="card-actions"><button type="button" className={`copy-btn copy-all ${copiedKey===`${i}-all`?'done':''}`} onClick={()=>copyField(`${i}-all`,buildCopyText(item))} title="Copiar node, bairro, VLAN, OLT, porta e DIO"><span>{copiedKey===`${i}-all`?'✓':'⧉'}</span><span className="copy-txt">{copiedKey===`${i}-all`?'Copiado':'Copiar tudo'}</span></button></div>
     {open===i&&renderDetail(item,String(i))}
   </article>)}</div>
-  {!filtered.length&&<div className="empty-state"><div className="big">⌕</div><p>Nenhum node encontrado com esses filtros.</p></div>}{filtered.length>500&&<div className="too-many">Exibindo os primeiros 500 resultados. Refine sua busca para encontrar um ponto específico.</div>}
+  {!filtered.length&&<div className="empty-state"><div className="big">⌕</div><p>Nenhum node encontrado com esses filtros.</p></div>}{filtered.length>limite&&<div className="too-many"><button type="button" className="chip" onClick={()=>setLimite(l=>l+60)}>Mostrar mais ({filtered.length-limite} restantes)</button></div>}
   </>}
   </div>
   <footer><span>Base compartilhada, publicada via <code>/api/nodes</code> (Vercel Blob).</span><span>Projeto Vite + React</span></footer>

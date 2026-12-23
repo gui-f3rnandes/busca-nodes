@@ -98,7 +98,7 @@ h1{
 .results{@apply flex flex-col gap-2.5}
 .card{
   @apply rounded-card border border-line-soft border-l-4 border-l-transparent bg-surface/85 py-3.5 pr-4 pl-3.5
-    backdrop-blur shadow-[0_1px_0_rgb(255_255_255/.03)_inset,0_10px_30px_-18px_rgb(0_0_0/.9)]
+    shadow-[0_1px_0_rgb(255_255_255/.03)_inset,0_10px_30px_-18px_rgb(0_0_0/.9)]
     transition-[border-color,box-shadow,background-color] duration-150 hover:border-line hover:bg-surface-2/90;
 }
 .card.gpon{@apply border-l-gpon shadow-[0_1px_0_rgb(255_255_255/.03)_inset,-10px_0_24px_-16px_rgb(56_189_248/.55)]}
